@@ -61,7 +61,7 @@ h2,h3{font-family:Inter,system-ui,sans-serif;font-weight:600;letter-spacing:-.01
   <div class="dd"><button class="ub" id="userBtn" aria-haspopup="true" aria-label="Menú de usuario"><span class="av" id="userAv">—</span><span id="userName">—</span><span id="clock">--:--</span></button>
    <div class="ddm r" id="userMenu" hidden><div class="ddh"><b id="umName">—</b><small id="umRol">—</small></div>
     <button class="mo" data-go="mapa">Inicio (mapa)</button><button class="mo" data-go="control">Control de actuaciones</button><button class="mo noop" data-go="nueva">Nueva actuación</button>
-    <button data-u="pass">Cambiar contraseña</button><button data-u="users" id="umUsers">Usuarios</button><button data-u="backup" id="umBk" hidden>Copia de seguridad</button><button data-u="panel" class="dk">Mostrar u ocultar panel</button><button data-u="out">Cerrar sesión</button></div></div>
+    <button data-u="nube" id="umNube">Sincronizar aparatos (nube)</button><button data-u="pass">Cambiar contraseña</button><button data-u="users" id="umUsers">Usuarios</button><button data-u="backup" id="umBk" hidden>Copia de seguridad</button><button data-u="panel" class="dk">Mostrar u ocultar panel</button><button data-u="out">Cerrar sesión</button></div></div>
 </header>
 
 <style>
@@ -699,7 +699,7 @@ function changed(skipIdx){if(!skipIdx)reindex();S.dirty=true;draw();legend();if(
 let svT=0;function schedSave(){status('Guardando…');clearTimeout(svT);svT=setTimeout(()=>saveMun(M()),900)}
 function status(t){$('#saveSt').textContent=t}
 async function saveMun(m){if(!m)return;if(SERVER)return srvSaveMun(m);try{localStorage.setItem('cauce:m:'+m.id,JSON.stringify(m));localStorage.setItem('cauce:idx',JSON.stringify(S.muns.map(x=>x.id)))}catch(e){}
- if(DB&&UID){try{const u=Date.now();m._u=u;await DB.collection('data/users/'+UID).doc(m.id).set({j:JSON.stringify(m),n:m.nombre,u});status('Guardado en tu cuenta · se ve en tus otros aparatos')}catch(e){status('Guardado solo en este navegador')}}else status('Guardado en este navegador')}
+ if(DB&&UID){try{const u=Date.now();m._u=u;await DB.collection('data/users/'+UID).doc(m.id).set({j:JSON.stringify(m),n:m.nombre,u});status(NUBE?'Guardado en la nube · se ve en los demás aparatos':'Guardado en tu cuenta · se ve en tus otros aparatos')}catch(e){status('Guardado solo en este navegador')}}else status('Guardado en este navegador')}
 function loadLocal(){try{const ids=JSON.parse(localStorage.getItem('cauce:idx')||'null');if(!ids)return null;const ms=ids.map(id=>JSON.parse(localStorage.getItem('cauce:m:'+id)||'null')).filter(Boolean);return ms}catch(e){return null}}
 async function delMunStore(id){S.deleted=(S.deleted||new Set()).add(id);if(SERVER){try{await api('DELETE','/api/muns/'+id)}catch(e){toast(e.message)}return}try{localStorage.removeItem('cauce:m:'+id);localStorage.setItem('cauce:idx',JSON.stringify(S.muns.map(x=>x.id)))}catch(e){}if(DB&&UID){try{await DB.collection('data/users/'+UID).doc(id).delete()}catch(e){}}}
 
@@ -1255,7 +1255,7 @@ $('#ejBtn').onclick=e=>{e.stopPropagation();const d=$('#ejMenu');const o=d.hidde
 $('#userBtn').onclick=e=>{e.stopPropagation();const d=$('#userMenu');const o=d.hidden;closeMenus();d.hidden=!o};
 $$('[data-go]').forEach(b=>b.addEventListener('click',()=>{closeMenus();go(b.dataset.go)}));
 $$('#nav [data-pg]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.pg)));
-$$('#userMenu [data-u]').forEach(b=>b.addEventListener('click',()=>{closeMenus();const u=b.dataset.u;if(u==='pass')passDlg();if(u==='users')usersDlg();if(u==='out')logout();if(u==='backup')location.href='/api/backup';if(u==='panel'){document.body.classList.toggle('noside');setTimeout(resize,30)}}));
+$$('#userMenu [data-u]').forEach(b=>b.addEventListener('click',()=>{closeMenus();const u=b.dataset.u;if(u==='nube')nubeDlg();if(u==='pass')passDlg();if(u==='users')usersDlg();if(u==='out')logout();if(u==='backup')location.href='/api/backup';if(u==='panel'){document.body.classList.toggle('noside');setTimeout(resize,30)}}));
 function go(pg){if(pg==='nueva'){if(S.page==='ejec')go('control');actDlg(null);return}
  const keep=['noside','ro','srv','pl'].filter(c=>document.body.classList.contains(c));S.page=pg;document.body.className=['pg-'+pg,...keep].join(' ');$('#ctrl').hidden=pg!=='control';$('#ejSide').hidden=true;$('#ejInfo').hidden=true;
  $$('#nav [data-pg]').forEach(b=>b.dataset.pg===pg?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));pg==='mapa'?$('#ejBtn').removeAttribute('aria-current'):$('#ejBtn').setAttribute('aria-current','page');
@@ -1408,9 +1408,45 @@ async function actPDF(){const a=curAct();if(!a)return;toast('Preparando el infor
 /* ---------- usuarios y acceso ---------- */
 const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
 async function hashPw(u,p){const s2='cauce|'+String(u).toLowerCase()+'|'+p;try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s2));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h1=0x811c9dc5,h2=5381;for(const ch of s2){const c=ch.charCodeAt(0);h1=Math.imul(h1^c,16777619)>>>0;h2=(Math.imul(h2,33)+c)>>>0}return'f'+h1.toString(16)+h2.toString(16)}}
+
+let NUBE=null;const FBV='10.12.2';
+function nubeCfg(){try{const c=JSON.parse(localStorage.getItem('sanea:nube')||'null');return c&&c.cfg&&c.cfg.apiKey&&c.cfg.projectId&&c.team?c:null}catch(e){return null}}
+function loadJs(u){return new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src=u;sc.onload=ok;sc.onerror=()=>ko(new Error('No se pudo cargar '+u));document.head.appendChild(sc)})}
+async function nubeStart(nc){try{status('Conectando con la nube…');
+  if(!window.firebase||!firebase.firestore){await tmo(loadJs('https://www.gstatic.com/firebasejs/'+FBV+'/firebase-app-compat.js'),12000);await tmo(loadJs('https://www.gstatic.com/firebasejs/'+FBV+'/firebase-firestore-compat.js'),12000)}
+  const app=firebase.apps.length?firebase.app():firebase.initializeApp(nc.cfg);const db=firebase.firestore(app);
+  DB=db;UID=nc.team;NUBE=nc;await liveCol(db.collection('data/users/'+nc.team))}
+ catch(e){DB=null;UID=null;NUBE=null;status('No se pudo conectar con la nube · se guarda en este aparato');toast('No se pudo conectar con la nube. Revisa la configuración en Usuario → Sincronizar aparatos.')}}
+function nubeParse(t){const o={};for(const k of['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId']){const r=new RegExp('["\']?'+k+'["\']?\\s*:\\s*["\']([^"\']+)["\']').exec(t||'');if(r)o[k]=r[1]}return o.apiKey&&o.projectId?o:null}
+function nubeLink(nc){const b=btoa(unescape(encodeURIComponent(JSON.stringify(nc)))).replace(/=+$/,'');return location.origin+location.pathname+'#nube='+b}
+function nubeJoinFromHash(){const h=/#nube=([A-Za-z0-9+/_-]+)/.exec(location.hash);if(!h)return;try{const nc=JSON.parse(decodeURIComponent(escape(atob(h[1].replace(/-/g,'+').replace(/_/g,'/')))));if(nc.cfg&&nc.team){localStorage.setItem('sanea:nube',JSON.stringify(nc));setTimeout(()=>toast('Aparato unido al equipo. Ya se sincroniza con los demás.'),4200)}}catch(e){}}
+function nubeTeam(){const a=new Uint8Array(15);crypto.getRandomValues(a);return 'eq-'+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')}
+function nubeDlg(){if(window.claude){dlg('<h2>Sincronizar aparatos</h2><p>Dentro de Claude ya se sincroniza con tu cuenta. Esta opción es para la app publicada en tu web (GitHub).</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="nX">Cerrar</button></div>');$('#nX').onclick=closeDlg;return}
+ if(SERVER){dlg('<h2>Sincronizar aparatos</h2><p>Estás conectado al servidor de SANEA: todos los aparatos ya ven lo mismo.</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="nX">Cerrar</button></div>');$('#nX').onclick=closeDlg;return}
+ const nc=nubeCfg();
+ if(nc){const L=nubeLink(nc);dlg(`<h2>Sincronizar aparatos</h2><p><b style="color:var(--ok,#16a34a)">● ${NUBE?'Conectado a la nube':'Configurado'}</b> · proyecto <b>${esc(nc.cfg.projectId)}</b></p>
+  <p>Para unir otro aparato (móvil, tablet, otro ordenador), ábrele este <b>enlace de equipo</b>. Mándatelo por WhatsApp o correo:</p>
+  <textarea id="nL" readonly rows="3" style="width:100%;font:12px ui-monospace,monospace">${esc(L)}</textarea>
+  <p class="note">Guarda este enlace en privado: quien lo tenga puede ver y cambiar los datos del equipo.</p>
+  <div class="row" style="justify-content:space-between;margin-top:12px;flex-wrap:wrap;gap:8px"><button class="btn" id="nOff">Desconectar este aparato</button><div class="row" style="gap:8px">${navigator.share?'<button class="btn" id="nSh">Compartir</button>':''}<button class="btn" id="nCp">Copiar enlace</button><button class="btn pri" id="nX">Cerrar</button></div></div>`);
+  $('#nX').onclick=closeDlg;$('#nCp').onclick=()=>{const t=$('#nL');t.select();(navigator.clipboard?navigator.clipboard.writeText(L):Promise.reject()).then(()=>toast('Enlace copiado'),()=>{document.execCommand('copy');toast('Enlace copiado')})};
+  if($('#nSh'))$('#nSh').onclick=()=>navigator.share({title:'SANEA GIS · equipo',url:L}).catch(()=>{});
+  $('#nOff').onclick=()=>{if(!confirm('Este aparato dejará de sincronizarse. Los datos se quedan guardados aquí. ¿Continuar?'))return;localStorage.removeItem('sanea:nube');location.reload()};return}
+ dlg(`<h2>Sincronizar aparatos</h2><p>Para que el ordenador, el móvil y las tablets vean los mismos trabajos, conecta la app a tu base de datos de <b>Firebase</b> (gratis).</p>
+  <p>Hazlo <b>solo en un aparato</b>. Después te daré un enlace para unir los demás.</p>
+  <label class="fld"><span>Pega aquí la configuración de Firebase (el bloque <code>firebaseConfig</code>)</span><textarea id="nCfg" rows="7" style="width:100%;font:12px ui-monospace,monospace" placeholder="const firebaseConfig = {&#10;  apiKey: &quot;...&quot;,&#10;  authDomain: &quot;...&quot;,&#10;  projectId: &quot;...&quot;,&#10;  ...&#10;};"></textarea></label>
+  <p class="note">¿Te han pasado un enlace de equipo? Ábrelo directamente en este aparato, no hace falta pegar nada.</p>
+  <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" id="nX">Cancelar</button><button class="btn pri" id="nOk">Conectar</button></div>`);
+ $('#nX').onclick=closeDlg;$('#nOk').onclick=async()=>{const cfg=nubeParse($('#nCfg').value);if(!cfg){toast('No encuentro apiKey y projectId en lo que has pegado');return}
+  const n={cfg,team:nubeTeam()};const b=$('#nOk');b.disabled=true;b.textContent='Conectando…';
+  try{await tmo(loadJs('https://www.gstatic.com/firebasejs/'+FBV+'/firebase-app-compat.js'),12000);await tmo(loadJs('https://www.gstatic.com/firebasejs/'+FBV+'/firebase-firestore-compat.js'),12000);
+   const app=firebase.apps.length?firebase.app():firebase.initializeApp(cfg);const db=firebase.firestore(app);
+   await tmo(db.collection('data/users/'+n.team).doc('_prueba').set({u:Date.now()}),15000);await db.collection('data/users/'+n.team).doc('_prueba').delete()}
+  catch(e){b.disabled=false;b.textContent='Conectar';toast(/permission|insufficient/i.test(e.message||'')?'Firebase no deja guardar: revisa las reglas de Firestore (paso 4).':'No se pudo conectar: revisa que Firestore esté creado y la configuración sea correcta.');return}
+  localStorage.setItem('sanea:nube',JSON.stringify(n));DBREADY=nubeStart(n);await DBREADY;nubeDlg()}}
 let USERS=LS.get('cauce:users',[]);let DBREADY=null;const saveUsers=()=>{LS.set('cauce:users',USERS);if(DB&&UID)DB.collection('data/users/'+UID).doc('_users').set({j:JSON.stringify(USERS),u:Date.now()}).catch(()=>{})};
 const NET='<svg class="net" viewBox="0 0 400 260" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M20 220H150V120H290V40H390" stroke="#3b82f6" stroke-width="8"/><path d="M150 120V40M290 120V220H390M60 220V150" stroke="#60a5fa" stroke-width="5"/><path d="M0 250C80 236 140 258 220 244S340 232 400 246" stroke="#93c5fd" stroke-width="3" opacity=".6"/></g><g fill="#0f2a6b" stroke="#fff" stroke-width="4"><circle cx="150" cy="220" r="9"/><circle cx="150" cy="120" r="9"/><circle cx="290" cy="120" r="9"/><circle cx="290" cy="40" r="9"/><circle cx="150" cy="40" r="9"/><circle cx="290" cy="220" r="9"/><circle cx="60" cy="220" r="9"/></g><circle cx="290" cy="120" r="5" fill="#fb923c"/></svg>';
-async function startAuth(){await 0;if(window.claude&&DBREADY){status('Conectando con tu cuenta…');await DBREADY}if(await detectServer()){SERVER=true;document.body.classList.add('srv');status('Conectando con el servidor…');try{const r=await api('GET','/api/me');enter(r.user)}catch(e){if(e.status===401)showLogin(!!(e.data&&e.data.setup));else{status('Sin conexión con el servidor');showLogin(false)}}return}
+async function startAuth(){await 0;if(DBREADY){status(window.claude?'Conectando con tu cuenta…':'Conectando con la nube…');await DBREADY}if(await detectServer()){SERVER=true;document.body.classList.add('srv');status('Conectando con el servidor…');try{const r=await api('GET','/api/me');enter(r.user)}catch(e){if(e.status===401)showLogin(!!(e.data&&e.data.setup));else{status('Sin conexión con el servidor');showLogin(false)}}return}
  const ok=LS.set('cauce:t',1);if(!ok){enter({u:'admin',nombre:'Administrador',rol:'Administrador'});return}let su=null;try{su=sessionStorage.getItem('cauce:sess')}catch(e){}const us=su&&USERS.find(u=>u.u===su);if(us)enter(us);else showLogin()}
 function showLogin(fs0){const el=$('#login');el.hidden=false;const first=fs0===undefined?!USERS.length:fs0;
  el.innerHTML=`<div class="lg"><div class="lgArt"><div class="brand"><span style="display:grid;place-items:center;width:64px;height:64px;border-radius:18px;background:#fff;box-shadow:0 8px 24px #0004"><svg width="46" height="46" aria-hidden="true"><use href="#lgo"/></svg></span></div><div style="position:relative;z-index:1"><h1>SANEA GIS</h1><p>Gestión de redes de saneamiento: planos, actuaciones y trabajo de campo.</p></div>${NET}</div>
@@ -1488,20 +1524,28 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{draw()
 {const L0=loadLocal();S.muns=L0===null?[sample()]:L0;if(!S.muns.length)S.muns=[newMun('Nuevo municipio','')]}S.muns.forEach(m=>{if(m.sample&&!m.geo)m.geo={...SAMPLE_GEO};upgradeSample(m);if(m.sample&&!m.acts)sampleActs(m)});styleUI();S.cur=S.muns[0];reindex();initL();baseUI();head();layList();redChips();legend();emptyState();status(loadLocal()?'Guardado en este navegador':'Datos de muestra');
 sectUI();tab('munis');startAuth();
 setTimeout(()=>{const sp=$('#splash');sp.classList.add('out');setTimeout(()=>sp.remove(),600)},matchMedia('(prefers-reduced-motion: reduce)').matches?1200:3800);
+const tmo=(p,ms)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error('t')),ms))]);
+const prep=m=>{if(m.sample&&!m.geo)m.geo={...SAMPLE_GEO};upgradeSample(m);if(m.sample&&!m.acts)sampleActs(m);return m};
+function applySnap(snap,first){const ms=[];let us=null;for(const d of snap.docs){const v=d.data();if(d.id==='_users'){try{us=JSON.parse(v.j)}catch(e){}continue}try{const m=JSON.parse(v.j);m._u=v.u||m._u||0;ms.push(m)}catch(e){}}
+  if(us&&us.length){USERS=us;LS.set('cauce:users',USERS)}
+  if(first){const lbl=window.claude?'tu cuenta':'la nube';
+   if(NUBE){const vacio=m=>!(m.pozos||[]).length&&!(m.tramos||[]).length&&!(m.acts||[]).length&&!(m.acoms||[]).length;const loc=S.muns.filter(m=>!ms.some(x=>x.id===m.id)&&(!ms.length||(!m.sample&&!vacio(m))));
+    if(!us||!us.length){if(USERS.length)saveUsers()}
+    const all=ms.map(prep).concat(loc);if(all.length){const cid=S.cur&&S.cur.id;S.muns=all;openMun((S.muns.find(x=>x.id===cid)||S.muns[0]).id)}
+    loc.forEach(m=>saveMun(m));status('Conectado a la nube · '+(loc.length?'subidos '+loc.length+' municipios de este aparato':'sincronizado'));return}
+   if(ms.length){const cid=S.cur&&S.cur.id;S.muns=ms.map(prep);openMun((S.muns.find(x=>x.id===cid)||S.muns[0]).id);status('Conectado a '+lbl+' · sincronizado')}else status('Conectado a '+lbl);return}
+  if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return;let changed=false;
+  for(const n of ms){const m=S.muns.find(x=>x.id===n.id);if(m){if((n._u||0)>(m._u||0)){inplace(m,prep(n));changed=true;if(m===M()){reindex();sectUI();head();if(S.sel&&!getEl(S.sel)){S.sel=null;ficha()}}}}else if(!(S.deleted&&S.deleted.has(n.id))){S.muns.push(prep(n));changed=true}}
+  const ids=new Set(ms.map(x=>x.id));const gone=S.muns.filter(m=>m._u&&!ids.has(m.id));if(gone.length){S.muns=S.muns.filter(m=>!gone.includes(m));if(!S.muns.length)S.muns=[newMun('Nuevo municipio','')];if(gone.includes(S.cur))openMun(S.muns[0].id);changed=true}
+  if(changed){try{localStorage.setItem('cauce:idx',JSON.stringify(S.muns.map(x=>x.id)));S.muns.forEach(m=>localStorage.setItem('cauce:m:'+m.id,JSON.stringify(m)))}catch(e){}
+   if(S.page==='ejec'&&!curAct()){toast('Esta actuación se ha eliminado en otro aparato');go('control')}remoteRefresh();head();status('Actualizado desde otro aparato · '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))}}
+function liveCol(col){const snap=col.get();return tmo(snap,15000).then(sn=>{applySnap(sn,true);try{col.onSnapshot(sn=>{try{applySnap(sn,false)}catch(e){}},e=>status('Sin conexión con la nube · se guarda en este aparato'))}catch(e){}})}
 if(window.claude&&claude.use){
  claude.use('downloads').then(d=>{DL=d}).catch(()=>{});
- const tmo=(p,ms)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error('t')),ms))]);
- const prep=m=>{if(m.sample&&!m.geo)m.geo={...SAMPLE_GEO};upgradeSample(m);if(m.sample&&!m.acts)sampleActs(m);return m};
- function applySnap(snap,first){const ms=[];let us=null;for(const d of snap.docs){const v=d.data();if(d.id==='_users'){try{us=JSON.parse(v.j)}catch(e){}continue}try{const m=JSON.parse(v.j);m._u=v.u||m._u||0;ms.push(m)}catch(e){}}
-  if(us&&us.length){USERS=us;LS.set('cauce:users',USERS)}
-  if(first){if(ms.length){const cid=S.cur&&S.cur.id;S.muns=ms.map(prep);openMun((S.muns.find(x=>x.id===cid)||S.muns[0]).id);status('Conectado a tu cuenta · sincronizado')}else status('Conectado a tu cuenta');return}
-  if(snap.metadata&&snap.metadata.fromCache)return;let changed=false;
-  for(const n of ms){const m=S.muns.find(x=>x.id===n.id);if(m){if((n._u||0)>(m._u||0)){const keep={_pl:undefined};inplace(m,prep(n));changed=true;if(m===M()){reindex();sectUI();head();if(S.sel&&!getEl(S.sel)){S.sel=null;ficha()}}}}else if(!(S.deleted&&S.deleted.has(n.id))){S.muns.push(prep(n));changed=true}}
-  const ids=new Set(ms.map(x=>x.id));const gone=S.muns.filter(m=>m._u&&!ids.has(m.id));if(gone.length){S.muns=S.muns.filter(m=>!gone.includes(m));if(!S.muns.length)S.muns=[newMun('Nuevo municipio','')];if(gone.includes(S.cur))openMun(S.muns[0].id);changed=true}
-  if(changed){if(S.page==='ejec'&&!curAct()){toast('Esta actuación se ha eliminado en otro aparato');go('control')}remoteRefresh();head();status('Actualizado desde otro aparato · '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))}}
  DBREADY=(async()=>{try{const db=await tmo(claude.use('db'),9000);if(!db)return;const user=await tmo(claude.use('user'),5000);const id=user?await user.id():null;if(!id)return;DB=db;UID=id;
-  const col=db.collection('data/users/'+id);const snap=await tmo(col.get(),10000);applySnap(snap,true);
-  try{col.onSnapshot(sn=>{try{applySnap(sn,false)}catch(e){}},()=>{})}catch(e){}}catch(e){}})();
+  await liveCol(db.collection('data/users/'+id))}catch(e){}})();
+}else{
+ nubeJoinFromHash();const nc=nubeCfg();if(nc)DBREADY=nubeStart(nc);
 }
 }
 </script>
